@@ -147,4 +147,5 @@ The result: a complete AI coding pipeline running on a 4GB-RAM Dell Inspiron wit
 - **Machine:** Dell Inspiron 3542, i3-4005U, 4GB RAM, Windows 7 Ultimate + VxKex
 - **Browser:** Firefox 162.0 (release channel, VxKex)
 - **Python:** 3.8.10 (64-bit, `C:\Python 3810\`)
+- **CLI patch:** [`free-antigravity-cli`](https://github.com/vahapogut/free-antigravity-cli) by vahapogut (Apache 2.0)
 - **Date:** December 2026
