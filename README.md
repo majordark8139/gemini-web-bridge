@@ -14,7 +14,7 @@ The answer became this repo: a **Firefox extension + local Python bridge** that 
 
 ### What it looks like in practice
 
-1. You run **Antigravity CLI patched with `wntigravity-free`** (a community fork that lets you plug in your own API keys — Ollama, Strata, OpenRouter, AI Studio, etc.) so the agent runs on a **local or free model** instead of Pro models.
+1. You run **Antigravity CLI patched with [`free-antigravity-cli`](https://github.com/vahapogut/free-antigravity-cli)** (a community wrapper that lets you plug in your own API keys — Ollama, Strata, OpenRouter, AI Studio, etc.) so the agent runs on a **local or free model** instead of Pro models.
 2. You open a chat, switch to that model, and tell it: *"Build X using gemini-web-bridge with my browser chat."*
 3. The local model bundles your context, sends it through a local HTTP bridge to your open `gemini.google.com` tab (running **Neon High**), receives the full response, saves it to disk, and applies the code locally.
 4. Your Antigravity Pro trial quota: **untouched.** Your Gemini Web quota: **churned.** Frontier performance: **delivered.**
