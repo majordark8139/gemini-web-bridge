@@ -19,7 +19,26 @@ The answer became this repo: a **Firefox extension + local Python bridge** that 
 3. The local model bundles your context, sends it through a local HTTP bridge to your open `gemini.google.com` tab (running **Neon High**), receives the full response, saves it to disk, and applies the code locally.
 4. Your Antigravity Pro trial quota: **untouched.** Your Gemini Web quota: **churned.** Frontier performance: **delivered.**
 
-> **Important:** The "0 Pro quota burn" claim only holds if the *orchestrating* model is capable enough to follow Neon High's instructions properly (apply files, run tests, handle errors). A weak model that can't orchestrate will fail and waste tokens anyway. On a decent machine, run a local model (Ollama/Strata/vLLM) or use a capable free API key. On low-end hardware (like this 4GB Dell), you'd still use Hydrogen Low — which burns tokens, just not *Pro* tokens.
+> **Important:** The "0 Pro quota burn" claim only holds if the *orchestrating* model is capable enough to follow Neon High's instructions properly (apply files, run tests, handle errors). A weak model that can't orchestrate will fail and waste tokens anyway. On a decent machine, run a local model (Ollama/Strata/vLLM) or use a capable free API key. On low-end hardware (like this 4GB Dell), you'd still use Hydrogen Low — which burns tokens from your Antigravity quota pool, just at a lower rate multiplier than Pro/Carbon models (Google uses a shared token pool with dynamic drawdown based on model cost-weighting).
+
+### How Antigravity Quota Actually Works
+
+Google Antigravity uses a **shared token pool** with **dynamic drawdown** based on model cost-weighting:
+
+| Tier | Cost | Multiplier | Refresh |
+|------|------|-----------|---------|
+| Free | $0/mo | Baseline (lowest) | Weekly reset pool |
+| Google AI Pro | ~$19.99/mo | 1X (reference) | Every 5 hours + weekly cap |
+| Ultra 5x | ~$99.99/mo | 5X Pro | Every 5 hours + weekly cap |
+| Ultra 20x | ~$199.99/mo | 20X Pro | Every 5 hours + weekly cap |
+
+All Gemini models (Hydrogen, Carbon, Neon, Flash, etc.) draw from the **same pool** — but a Hydrogen token costs less of your pool than a Carbon/Neon token (proportional to their underlying API pricing ratios). So:
+
+- Using **Hydrogen Low** as orchestrator: burns your quota, but at a **low multiplier** (many more tokens before you hit the cap).
+- Using **Hydrogen XHigh / Neon / Carbon**: burns your quota at a **high multiplier** (fewer tokens before cap).
+- Using **`free-antigravity-cli`** with a local/free model: burns **zero** Google quota (the proxy routes to your own endpoint).
+
+The bridge doesn't eliminate quota burn — it **shifts the heavy generation work** to Gemini Web (free, separate quota) so your Antigravity pool only sees the lightweight orchestration turns. Combined with `free-antigravity-cli` pointing at a local model, you get true zero Google quota burn.
 
 ---
 
@@ -157,16 +176,16 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for full numbers. Summary:
 
 ## The Zero-Quota-Burn Ecosystem (post-project extension)
 
-The bridge alone doesn't give you zero burn — the bridge saves your *Pro* quota, but the orchestrating model still burns tokens (even Hydrogen Low tokens add up, as our benchmarks show: 18k–54k input tokens per task).
+The bridge alone doesn't give you zero burn — it shifts heavy generation to Gemini Web, but the orchestrating model still draws from your Antigravity token pool (at a lower multiplier if you're on Hydrogen vs. Carbon/Neon).
 
-The **true** zero-Pro-burn workflow requires:
+The **true** zero-Google-quota workflow requires all four pieces:
 
 1. **Decent hardware** (or a free cloud GPU like Kaggle T4) to run a capable model locally or via API.
 2. **An API key** from Ollama, Strata, OpenRouter, AI Studio, or a self-hosted vLLM endpoint.
-3. **Antigravity CLI patched with `wntigravity-free`** (github.com) — lets you point `agy` at your own model instead of Pro models.
-4. **This bridge** — so the capable local model can offload heavy generation to Neon High without burning Pro quota.
+3. **[`free-antigravity-cli`](https://github.com/vahapogut/free-antigravity-cli)** — a community wrapper (Apache 2.0) that spins up a local HTTP proxy, intercepts `fetchAvailableModels`, injects your custom model definitions into `agy`, and routes all inference to your own endpoint. Install with `npm install -g free-antigravity-cli`, add models with `antigravity custom-models add`, then launch with `antigravity`.
+4. **This bridge** — so the capable local model can offload heavy generation to Neon High without burning Google quota.
 
-On low-end hardware (like this 4GB Dell Inspiron), you can still use the bridge with Hydrogen Low as the orchestrator — you just won't have *zero* token burn, only zero *Pro* burn. The benchmarks show Hydrogen Low uses 18k–54k input tokens per task even with the bridge; that's real usage, just not against your Pro trial.
+On low-end hardware (like this 4GB Dell Inspiron), you can still use the bridge with Hydrogen Low as the orchestrator — you just won't have *zero* Google quota burn, only *reduced* burn (Hydrogen draws from the shared pool at a lower multiplier than Pro/Carbon models). The benchmarks show Hydrogen Low uses 18k–54k input tokens per task even with the bridge; that's real quota usage, just cheaper per-token than the heavy models.
 
 ---
 
