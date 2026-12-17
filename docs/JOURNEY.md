@@ -137,7 +137,7 @@ The result: a complete AI coding pipeline running on a 4GB-RAM Dell Inspiron wit
 3. **Long-polling beats WebSockets on constrained machines.** No extra library, no connection state to manage, works through any proxy.
 4. **The "summary" problem is a non-issue.** The bridge saves full replies to disk; only the terminal receipt is short. Hydrogen Low reads the full file when it needs to apply code.
 5. **Benchmarks on small tasks are misleading.** The bridge's value shows up on complex tasks where the local model would fail or burn expensive quota. One benchmark doesn't tell the whole story.
-6. **"Zero quota burn" is a spectrum, not a binary.** The bridge saves Pro trial quota. But the orchestrating model still uses tokens — Hydrogen Low burned 18k–54k input tokens per task in our benchmarks. True zero burn requires a *capable* local/free model (via Ollama, Strata, Kaggle vLLM, etc.) plugged into `agy` through `wntigravity-free`. A model that can't orchestrate properly will fail and waste tokens anyway.
+6. **"Zero quota burn" is a spectrum, not a binary.** Google Antigravity uses a shared token pool with dynamic drawdown — Hydrogen Low draws at a lower multiplier than Carbon/Neon, but it's still your quota. The bridge shifts heavy generation to Gemini Web (separate free quota), reducing Antigravity pool draw. True zero Google quota burn requires [`free-antigravity-cli`](https://github.com/vahapogut/free-antigravity-cli) pointing `agy` at a local/free model (Ollama, Strata, vLLM via Kaggle, etc.) — then the orchestrator draws from *your* hardware, not Google's pool. A model that can't orchestrate properly will fail and waste tokens anyway.
 
 ---
 
