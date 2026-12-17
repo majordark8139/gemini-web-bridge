@@ -1,0 +1,170 @@
+# Gemini Web Bridge
+
+> **Offload heavy coding turns from [Antigravity CLI](https://antigravity.google.com) to your browser's Gemini Web chat — for free.**
+>
+> Built on **Windows 7 Ultimate + VxKex**, documented as a case study in zero-Pro-quota-burn AI workflows.
+
+---
+
+## The Story
+
+This project started from a simple question: *"Can I use frontier-tier AI models (Neon High on gemini.google.com) to do the heavy code generation, while Antigravity's local agent (running on a cheap model like Hydrogen Low) just orchestrates — without burning any Antigravity Pro trial quota?"*
+
+The answer became this repo: a **Firefox extension + local Python bridge** that lets any Antigravity conversation delegate the "thinking" to a Gemini Web tab you control manually.
+
+### What it looks like in practice
+
+1. You open a chat in Antigravity Remote Control (`agy`), switch the model to **Hydrogen Low** (cheap/free).
+2. You tell it: *"Build X using gemini-web-bridge with my browser chat."*
+3. Hydrogen Low bundles your context, sends it through a local HTTP bridge to your open `gemini.google.com` tab (running **Neon High**), receives the full response, saves it to disk, and applies the code locally.
+4. Your Antigravity Pro quota: **untouched.** Your Gemini Web quota: **churned.** Frontier performance: **delivered.**
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│  Antigravity CLI (agy.exe)  —  Hydrogen Low / free-key model       │
+│  reads SKILL.md → calls ask_gemini.py                              │
+└───────────────────────────┬─────────────────────────────────────────┘
+                            │ HTTP 127.0.0.1:8766
+                            ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  bridge_server.py  (Python 3.8, stdlib only, zero pip installs)    │
+│  • long-polling job queue                                          │
+│  • 10s cooldown between dispatches                                  │
+│  • agy.exe process detection (Win32 Toolhelp32)                    │
+│  • Origin guard: rejects non-moz-extension:// callers              │
+└───────────────────────────┬─────────────────────────────────────────┘
+                            │ HTTP long-poll / result push
+                            ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  Firefox Extension (Manifest V2, signed via AMO Unlisted)          │
+│  background.js  — poll loop, tab picker, RAM-lock (autoDiscardable)│
+│  content.js     — injects prompt, attaches files, waits for stream │
+│                   stability, converts HTML → Markdown, detects      │
+│                   CAPTCHA / auth / rate-limit / network errors      │
+│  popup.html/js  — live status (bridge, agy, model badge, tab list) │
+└───────────────────────────┬─────────────────────────────────────────┘
+                            │ DOM automation
+                            ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│  gemini.google.com  (Neon High / Hydrogen High — your choice)      │
+│  rich-textarea <ql-editor> → Send → <model-response> stream        │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Repository Layout
+
+```
+gemini-web-bridge/
+├── README.md                  ← you are here
+├── docs/
+│   ├── JOURNEY.md             ← the full story of building this (conversation log)
+│   └── BENCHMARKS.md          ← measured token/time/quality benchmarks
+├── bridge/
+│   ├── bridge_server.py       ← local HTTP server (stdlib only)
+│   ├── ask_gemini.py          ← CLI client (auto-start, --context-file, --attach)
+│   ├── start_bridge.bat       ← double-click launcher
+│   └── build_package.py       ← generates icons + zips the extension
+├── firefox-ext/
+│   ├── manifest.json          ← MV2, gecko id, data_collection_permissions
+│   ├── background.js          ← poll loop, tab state, RAM protection
+│   ├── content.js             ← DOM injection, HTML→Markdown, safety checks
+│   ├── popup.html / .css / .js← interactive toolbar popup
+│   └── icons/                 ← programmatically generated PNG icons
+└── skill/
+    └── SKILL.md               ← Antigravity skill definition (installed globally)
+```
+
+---
+
+## Key Design Decisions
+
+| Decision | Why |
+|----------|-----|
+| **Python 3.8 stdlib only** | No `pip install` on a locked-down Win7 machine; `websockets` would need a package. Long-polling over plain HTTP is simpler and reliable. |
+| **Long-polling, not WebSockets** | Firefox MV2 content scripts can't open WS to localhost easily; the extension's background page does a single `fetch()` long-poll that the server holds open for 20s. |
+| **AMO Unlisted signing** | Firefox Release builds (channel=`release`) ignore `xpinstall.signatures.required`. Unlisted signing is the only way to get a permanent install without Developer Edition. |
+| **`autoDiscardable: false`** | Prevents Firefox from unloading the Gemini tab to free RAM during long builds (supported since Firefox 116). |
+| **10s cooldown + CAPTCHA abort** | Google rate-limits aggressively; the bridge enforces a cooldown between dispatches and immediately halts on any CAPTCHA/auth/rate-limit signal rather than retrying. |
+| **`--context-file` bundling** | Hydrogen Low passes file paths directly to Python instead of re-typing file contents into a prompt — cuts output tokens by ~50%. |
+| **`--auto-start`** | Hydrogen Low can launch `bridge_server.py` detached from a single command; no manual `start_bridge.bat` needed. |
+
+---
+
+## Installation
+
+### Prerequisites
+- Windows 7 SP1+ (or any OS) with **Python 3.8+** on PATH as `py`
+- **Firefox** (tested on 162.0 via VxKex; any Firefox 140+ works)
+- An Antigravity CLI installation (`agy`) with the skill folder accessible
+
+### 1. Install the skill
+
+Copy the entire `bridge/`, `firefox-ext/`, and `skill/` contents into:
+```
+%USERPROFILE%\.gemini\config\skills\gemini-web-bridge\
+```
+
+The `SKILL.md` must be at `...\skills\gemini-web-bridge\SKILL.md` for Antigravity to discover it.
+
+### 2. Install the Firefox extension
+
+1. Go to `https://addons.mozilla.org/developers/` → sign in → **Submit a New Add-on** → **On your own** (Unlisted).
+2. Drag-and-drop `dist/gemini-web-bridge-1.1.0.zip` (or rebuild with `py build_package.py`).
+3. Once approved, download the signed `.xpi` and install it in Firefox.
+4. Pin the **Gemini Web Bridge** icon to your toolbar.
+
+### 3. Start using it
+
+In any Antigravity conversation:
+- Switch to a cheap model (Hydrogen Low, free-key model, etc.)
+- Say: *"Use gemini-web-bridge to build X"*
+- The agent will auto-start the bridge server, send your prompt to the selected Gemini tab, and apply the response locally.
+
+---
+
+## Safety Model
+
+| Signal | Action |
+|--------|--------|
+| CAPTCHA / "verify you are human" | **Immediate abort.** Agent tells user to solve it manually. |
+| Google sign-in required | **Immediate abort.** Agent tells user to sign in. |
+| Rate limit / "too many requests" | **Abort + auto-disable bridge.** User must re-enable. |
+| Network offline / stream cut | **Retry once** (10s), then report. Partial output saved to `--out`. |
+| Untrusted website origin | **HTTP 403.** Bridge only accepts `moz-extension://` origins. |
+
+---
+
+## Benchmarks (measured, not estimated)
+
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for full numbers. Summary:
+
+| Task | Direct Hydrogen Low | Hydrogen Low + Neon High |
+|------|--------------------:|------------------------:|
+| Simple CLI tool (5 tests) | 27s, 18k input tokens | 158s, 54k input tokens |
+| Spreadsheet formula evaluator (12 hidden tests) | 33s, 25k input, **12/12 pass** | 184s, 35k input, **12/12 pass** |
+
+**Verdict:** For small tasks, direct is faster. For complex/multi-file/stuck scenarios, the bridge delivers frontier quality without Pro quota.
+
+---
+
+## The Zero-Quota-Burn Ecosystem (post-project extension)
+
+After building this, the workflow evolved further:
+
+- **Antigravity CLI patched with free API keys** (AI Studio Gemini Flash, OpenRouter GLM Free) → agent runs on free models, zero Pro burn.
+- **Kaggle Qwen4 35B-A3B** (vLLM, exposed via ngrok) → unlimited "local" heavy model for batch jobs.
+- **Gemini Web (Neon High)** → frontier reasoning via the bridge, churned through the free web quota.
+
+Result: a full coding pipeline with **$0/month** in subscription costs, running on a Dell Inspiron with 4GB RAM.
+
+---
+
+## License
+
+MIT — use it, fork it, learn from it.
