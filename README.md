@@ -123,6 +123,7 @@ gemini-web-bridge/
 - Windows 7 SP1+ (or any OS) with **Python 3.8+** on PATH as `py`
 - **Firefox** (tested on 162.0 via VxKex; any Firefox 140+ works)
 - An Antigravity CLI installation (`agy`) with the skill folder accessible
+- *(Optional but recommended for zero Google quota burn)* [`free-antigravity-cli`](https://github.com/vahapogut/free-antigravity-cli) + a local/free model (Ollama, Strata, vLLM, OpenRouter)
 
 ### 1. Install the skill
 
@@ -140,10 +141,20 @@ The `SKILL.md` must be at `...\skills\gemini-web-bridge\SKILL.md` for Antigravit
 3. Once approved, download the signed `.xpi` and install it in Firefox.
 4. Pin the **Gemini Web Bridge** icon to your toolbar.
 
-### 3. Start using it
+### 3. (Optional) Set up `free-antigravity-cli` for zero Google quota
+
+```bash
+npm install -g free-antigravity-cli
+antigravity custom-models add   # add your Ollama/Strata/OpenRouter/vLLM endpoint
+antigravity                     # launches the proxy + native agy TUI
+```
+
+This routes all orchestrator inference to your own model — zero Google quota draw.
+
+### 4. Start using it
 
 In any Antigravity conversation:
-- Switch to a cheap model (Hydrogen Low, free-key model, etc.)
+- Switch to your orchestrator model (Hydrogen Low, or your `free-antigravity-cli` model)
 - Say: *"Use gemini-web-bridge to build X"*
 - The agent will auto-start the bridge server, send your prompt to the selected Gemini tab, and apply the response locally.
 
