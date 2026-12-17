@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Gemini Web Bridge</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Gemini Web Bridge</h1>
+        <p class="subtitle">Local Antigravity &harr; Firefox</p>
+      </div>
+      <button id="toggleBridgeBtn" class="toggle-btn off" type="button">OFF</button>
+    </header>
+
+    <div id="errorBanner" class="error-banner hidden">
+      <p id="errorText"></p>
+      <button id="clearErrorBtn" class="small-btn" type="button">Clear</button>
+    </div>
+
+    <section class="card">
+      <h2>Live Status</h2>
+      <div class="status-row">
+        <span>Local Python Bridge</span>
+        <span id="bridgeStatus" class="pill warn">Checking...</span>
+      </div>
+      <div class="status-row">
+        <span>Antigravity (agy.exe)</span>
+        <span id="agyStatus" class="pill warn">Checking...</span>
+      </div>
+      <div class="status-row">
+        <span>Antigravity Web Tab</span>
+        <span id="agTabStatus" class="pill warn">Checking...</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Target Gemini Tab</h2>
+        <button id="testTabBtn" class="small-btn" type="button">Test Selected</button>
+      </div>
+      <p id="testResultText" class="hint hidden"></p>
+      <div id="tabsList" class="tabs-list"></div>
+    </section>
+
+    <footer class="footer">
+      <span id="footerHint">Pick a Gemini tab and turn Bridge ON.</span>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
