@@ -8,16 +8,18 @@
 
 ## The Story
 
-This project started from a simple question: *"Can I use frontier-tier AI models (Neon High on gemini.google.com) to do the heavy code generation, while Antigravity's local agent (running on a cheap model like Hydrogen Low) just orchestrates — without burning any Antigravity Pro trial quota?"*
+This project started from a simple question: *"Can I use frontier-tier AI models (Neon High on gemini.google.com) to do the heavy code generation, while a local model orchestrates the file I/O and testing — without burning any Antigravity Pro trial quota?"*
 
-The answer became this repo: a **Firefox extension + local Python bridge** that lets any Antigravity conversation delegate the "thinking" to a Gemini Web tab you control manually.
+The answer became this repo: a **Firefox extension + local Python bridge** that lets any AI agent delegate the "thinking" to a Gemini Web tab you control manually.
 
 ### What it looks like in practice
 
-1. You open a chat in Antigravity Remote Control (`agy`), switch the model to **Hydrogen Low** (cheap/free).
-2. You tell it: *"Build X using gemini-web-bridge with my browser chat."*
-3. Hydrogen Low bundles your context, sends it through a local HTTP bridge to your open `gemini.google.com` tab (running **Neon High**), receives the full response, saves it to disk, and applies the code locally.
-4. Your Antigravity Pro quota: **untouched.** Your Gemini Web quota: **churned.** Frontier performance: **delivered.**
+1. You run **Antigravity CLI patched with `wntigravity-free`** (a community fork that lets you plug in your own API keys — Ollama, Strata, OpenRouter, AI Studio, etc.) so the agent runs on a **local or free model** instead of Pro models.
+2. You open a chat, switch to that model, and tell it: *"Build X using gemini-web-bridge with my browser chat."*
+3. The local model bundles your context, sends it through a local HTTP bridge to your open `gemini.google.com` tab (running **Neon High**), receives the full response, saves it to disk, and applies the code locally.
+4. Your Antigravity Pro trial quota: **untouched.** Your Gemini Web quota: **churned.** Frontier performance: **delivered.**
+
+> **Important:** The "0 Pro quota burn" claim only holds if the *orchestrating* model is capable enough to follow Neon High's instructions properly (apply files, run tests, handle errors). A weak model that can't orchestrate will fail and waste tokens anyway. On a decent machine, run a local model (Ollama/Strata/vLLM) or use a capable free API key. On low-end hardware (like this 4GB Dell), you'd still use Hydrogen Low — which burns tokens, just not *Pro* tokens.
 
 ---
 
@@ -155,13 +157,16 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for full numbers. Summary:
 
 ## The Zero-Quota-Burn Ecosystem (post-project extension)
 
-After building this, the workflow evolved further:
+The bridge alone doesn't give you zero burn — the bridge saves your *Pro* quota, but the orchestrating model still burns tokens (even Hydrogen Low tokens add up, as our benchmarks show: 18k–54k input tokens per task).
 
-- **Antigravity CLI patched with free API keys** (AI Studio Gemini Flash, OpenRouter GLM Free) → agent runs on free models, zero Pro burn.
-- **Kaggle Qwen4 35B-A3B** (vLLM, exposed via ngrok) → unlimited "local" heavy model for batch jobs.
-- **Gemini Web (Neon High)** → frontier reasoning via the bridge, churned through the free web quota.
+The **true** zero-Pro-burn workflow requires:
 
-Result: a full coding pipeline with **$0/month** in subscription costs, running on a Dell Inspiron with 4GB RAM.
+1. **Decent hardware** (or a free cloud GPU like Kaggle T4) to run a capable model locally or via API.
+2. **An API key** from Ollama, Strata, OpenRouter, AI Studio, or a self-hosted vLLM endpoint.
+3. **Antigravity CLI patched with `wntigravity-free`** (github.com) — lets you point `agy` at your own model instead of Pro models.
+4. **This bridge** — so the capable local model can offload heavy generation to Neon High without burning Pro quota.
+
+On low-end hardware (like this 4GB Dell Inspiron), you can still use the bridge with Hydrogen Low as the orchestrator — you just won't have *zero* token burn, only zero *Pro* burn. The benchmarks show Hydrogen Low uses 18k–54k input tokens per task even with the bridge; that's real usage, just not against your Pro trial.
 
 ---
 
