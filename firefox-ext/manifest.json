@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Gemini Web Bridge",
-  "version": "1.1.0",
-  "description": "Connects your local Antigravity CLI bridge to a chosen gemini.google.com tab with RAM-unload protection.",
+  "version": "1.2.0",
+  "description": "Connects your local Antigravity CLI bridge to a chosen gemini.google.com tab with RAM-unload protection and model-fallback guards.",
   "browser_specific_settings": {
     "gecko": {
       "id": "gemini-web-bridge@local.tools",
