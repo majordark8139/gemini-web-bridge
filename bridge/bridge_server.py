@@ -29,7 +29,7 @@ class _PROCESSENTRY32W(ctypes.Structure):
     ]
 
 
-def _process_exists(exe_name: str) -> bool:
+def _any_process_exists(exe_names) -> bool:
     """Check running Windows processes via Win32 Toolhelp snapshot in milliseconds."""
     kernel32 = ctypes.windll.kernel32
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -49,9 +49,9 @@ def _process_exists(exe_name: str) -> bool:
         entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
         if not kernel32.Process32FirstW(snap, ctypes.byref(entry)):
             return False
-        target = exe_name.lower()
+        targets = {name.lower() for name in exe_names}
         while True:
-            if entry.szExeFile.lower() == target:
+            if entry.szExeFile.lower() in targets:
                 return True
             if not kernel32.Process32NextW(snap, ctypes.byref(entry)):
                 break
@@ -81,6 +81,7 @@ class BridgeState:
             "selectedTabId": None,
             "selectedTabTitle": None,
             "selectedModel": None,
+            "expectedModel": None,
             "ramProtected": False,
             "antigravityTabOpen": False,
             "geminiTabsCount": 0,
@@ -97,7 +98,7 @@ class BridgeState:
         self._agy_running: bool = False
 
     def is_agy_running(self) -> bool:
-        """Check whether agy.exe (Antigravity Remote Control) is currently running."""
+        """Check whether agy.exe or agy_patched.exe is currently running."""
         now = time.monotonic()
         with self._lock:
             if now - self._agy_last_check < AGY_CHECK_TTL_SEC:
@@ -105,7 +106,7 @@ class BridgeState:
 
         running = False
         try:
-            running = _process_exists("agy.exe")
+            running = _any_process_exists(("agy.exe", "agy_patched.exe"))
         except Exception:
             running = False
 
@@ -297,7 +298,14 @@ class BridgeState:
             code = result.get("errorCode") or "EXTENSION_ERROR"
             if code in ("CAPTCHA_DETECTED", "AUTH_REQUIRED", "RATE_LIMITED"):
                 result["httpStatus"] = 403
-            elif code in ("BRIDGE_PAUSED", "NO_TAB_SELECTED"):
+            elif code in (
+                "BRIDGE_PAUSED",
+                "NO_TAB_SELECTED",
+                "MODEL_HIGH_DEMAND_FALLBACK",
+                "MODEL_SWITCHED_TO_AUTO",
+                "MODEL_CHANGED",
+                "QUOTA_LIMIT_REACHED",
+            ):
                 result["httpStatus"] = 409
             else:
                 result["httpStatus"] = 502
