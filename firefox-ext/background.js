@@ -9,6 +9,7 @@ const state = {
   selectedTabId: null,
   selectedTabTitle: null,
   selectedModel: null,
+  expectedModel: null,
   ramProtected: false,
   bridgeConnected: false,
   agyRunning: false,
@@ -18,7 +19,32 @@ const state = {
   lastError: null
 };
 
+const HARD_STOP_ERROR_CODES = new Set([
+  "CAPTCHA_DETECTED",
+  "AUTH_REQUIRED",
+  "RATE_LIMITED",
+  "MODEL_HIGH_DEMAND_FALLBACK",
+  "MODEL_SWITCHED_TO_AUTO",
+  "MODEL_CHANGED",
+  "QUOTA_LIMIT_REACHED"
+]);
+
 let pollLoopStarted = false;
+
+function normalizeModelName(name) {
+  if (typeof name !== "string") {
+    return "";
+  }
+  return name.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isAutoModel(name) {
+  const clean = normalizeModelName(name);
+  if (!clean) {
+    return false;
+  }
+  return /^(auto)(\b|\s|-|\(|$)/i.test(clean) || /^gemini\s+auto(\b|\s|-|\(|$)/i.test(clean);
+}
 
 function isGeminiUrl(url) {
   return typeof url === "string" && url.startsWith(GEMINI_URL_PREFIX);
@@ -31,7 +57,8 @@ function isAntigravityUrl(url) {
 async function savePrefs() {
   await browser.storage.local.set({
     bridgeEnabled: state.bridgeEnabled,
-    selectedTabId: state.selectedTabId
+    selectedTabId: state.selectedTabId,
+    expectedModel: state.expectedModel
   });
 }
 
@@ -122,6 +149,7 @@ async function refreshTabSnapshot() {
     state.selectedTabId = null;
     state.selectedTabTitle = null;
     state.selectedModel = null;
+    state.expectedModel = null;
     state.ramProtected = false;
     await savePrefs();
   } else if (selectedFound) {
@@ -135,6 +163,23 @@ async function refreshTabSnapshot() {
       const ping = await browser.tabs.sendMessage(selectedFound.id, { type: "GET_MODEL" });
       if (ping && typeof ping.model === "string" && ping.model) {
         state.selectedModel = ping.model;
+        if (state.bridgeEnabled) {
+          if (isAutoModel(ping.model)) {
+            state.bridgeEnabled = false;
+            state.lastError = `Gemini Web switched to '${ping.model}' (likely quota limit reached). Paused automatically.`;
+            await savePrefs();
+          } else if (!state.expectedModel) {
+            state.expectedModel = ping.model;
+            await savePrefs();
+          } else if (
+            !isAutoModel(state.expectedModel) &&
+            normalizeModelName(ping.model) !== normalizeModelName(state.expectedModel)
+          ) {
+            state.bridgeEnabled = false;
+            state.lastError = `Gemini Web model changed from '${state.expectedModel}' to '${ping.model}'. Paused automatically.`;
+            await savePrefs();
+          }
+        }
       }
     } catch (_) {
       // Content script may not be active yet until injected
@@ -152,6 +197,7 @@ function buildStatePayload() {
     selectedTabId: state.selectedTabId,
     selectedTabTitle: state.selectedTabTitle,
     selectedModel: state.selectedModel,
+    expectedModel: state.expectedModel,
     ramProtected: state.ramProtected,
     antigravityTabOpen: state.antigravityTabOpen,
     geminiTabsCount: state.geminiTabs.length,
@@ -244,9 +290,12 @@ async function handleJob(job) {
       result.error = "Selected Gemini tab is no longer available.";
     } else {
       await ensureContentScript(state.selectedTabId);
+      const jobWithModel = Object.assign({}, job, {
+        expectedModel: state.expectedModel || null
+      });
       const tabReply = await browser.tabs.sendMessage(state.selectedTabId, {
         type: "RUN_PROMPT",
-        job
+        job: jobWithModel
       });
       if (tabReply && typeof tabReply === "object") {
         result = Object.assign({ jobId: job.id }, tabReply);
@@ -259,22 +308,19 @@ async function handleJob(job) {
     state.busy = false;
   }
 
-  if (
-    !result.ok &&
-    (result.errorCode === "CAPTCHA_DETECTED" ||
-      result.errorCode === "AUTH_REQUIRED" ||
-      result.errorCode === "RATE_LIMITED")
-  ) {
+  if (result && typeof result.actualModel === "string" && result.actualModel) {
+    state.selectedModel = result.actualModel;
+  } else if (result && typeof result.model === "string" && result.model) {
+    state.selectedModel = result.model;
+  }
+
+  if (!result.ok && HARD_STOP_ERROR_CODES.has(result.errorCode)) {
     state.bridgeEnabled = false;
     state.lastError = result.error || result.errorCode;
     await savePrefs();
     await pushStateNow();
   } else if (result.ok) {
     state.lastError = null;
-  }
-
-  if (result && typeof result.model === "string" && result.model) {
-    state.selectedModel = result.model;
   }
 
   await sendJobResult(result);
@@ -325,14 +371,38 @@ async function pollLoop() {
   }
 }
 
-async function selectGeminiTab(tabId) {
+async function selectGeminiTab(tabId, enableBridge) {
   const prevTabId = state.selectedTabId;
   if (prevTabId !== null && prevTabId !== tabId) {
     await applyRamProtection(prevTabId, false);
   }
 
   state.selectedTabId = tabId;
+  state.selectedModel = null;
+  state.expectedModel = null;
+
   if (tabId !== null) {
+    try {
+      await ensureContentScript(tabId);
+      const info = await browser.tabs.sendMessage(tabId, { type: "GET_MODEL" });
+      if (info && typeof info.model === "string" && info.model) {
+        state.selectedModel = info.model;
+      }
+    } catch (_) {
+      // Ignore if page script isn't ready yet
+    }
+
+    if (state.selectedModel && isAutoModel(state.selectedModel)) {
+      state.bridgeEnabled = false;
+      state.lastError = `Selected tab is on '${state.selectedModel}' model (likely quota limit reached). Switch to Neon High or your target model first.`;
+    } else {
+      state.expectedModel = state.selectedModel || null;
+      if (enableBridge === true) {
+        state.bridgeEnabled = true;
+        state.lastError = null;
+      }
+    }
+
     state.ramProtected = await applyRamProtection(tabId, state.bridgeEnabled);
   } else {
     state.ramProtected = false;
@@ -346,6 +416,8 @@ browser.tabs.onRemoved.addListener(async (tabId) => {
   if (tabId === state.selectedTabId) {
     state.selectedTabId = null;
     state.selectedTabTitle = null;
+    state.selectedModel = null;
+    state.expectedModel = null;
     state.ramProtected = false;
     await savePrefs();
   }
@@ -372,6 +444,25 @@ browser.runtime.onMessage.addListener(async (msg) => {
 
   if (msg.type === "SET_ENABLED") {
     const enabled = Boolean(msg.enabled);
+    if (enabled && state.selectedTabId !== null) {
+      try {
+        await ensureContentScript(state.selectedTabId);
+        const info = await browser.tabs.sendMessage(state.selectedTabId, { type: "GET_MODEL" });
+        if (info && typeof info.model === "string" && info.model) {
+          state.selectedModel = info.model;
+          if (isAutoModel(info.model)) {
+            state.bridgeEnabled = false;
+            state.lastError = `Cannot enable: Gemini tab is on '${info.model}' model. Switch to your target model first.`;
+            await savePrefs();
+            await pushStateNow();
+            return Object.assign({}, state);
+          }
+          state.expectedModel = info.model;
+        }
+      } catch (_) {
+        // Proceed if tab script unavailable
+      }
+    }
     state.bridgeEnabled = enabled;
     if (enabled) {
       state.lastError = null;
@@ -386,11 +477,30 @@ browser.runtime.onMessage.addListener(async (msg) => {
 
   if (msg.type === "SELECT_TAB") {
     const tabId = typeof msg.tabId === "number" ? msg.tabId : null;
-    if (msg.enableBridge === true) {
-      state.bridgeEnabled = true;
-      state.lastError = null;
+    await selectGeminiTab(tabId, msg.enableBridge === true);
+    return Object.assign({}, state);
+  }
+
+  if (msg.type === "REPIN_MODEL") {
+    if (state.selectedTabId !== null) {
+      try {
+        await ensureContentScript(state.selectedTabId);
+        const info = await browser.tabs.sendMessage(state.selectedTabId, { type: "GET_MODEL" });
+        if (info && typeof info.model === "string" && info.model) {
+          state.selectedModel = info.model;
+          if (isAutoModel(info.model)) {
+            state.lastError = `Cannot pin '${info.model}'. Switch to Neon High or your target model first.`;
+          } else {
+            state.expectedModel = info.model;
+            state.lastError = null;
+          }
+          await savePrefs();
+        }
+      } catch (_) {
+        // Ignore
+      }
     }
-    await selectGeminiTab(tabId);
+    await pushStateNow();
     return Object.assign({}, state);
   }
 
@@ -411,9 +521,17 @@ browser.runtime.onMessage.addListener(async (msg) => {
     }
     try {
       await ensureContentScript(targetId);
-      const check = await browser.tabs.sendMessage(targetId, { type: "CHECK_TAB" });
+      const check = await browser.tabs.sendMessage(targetId, {
+        type: "CHECK_TAB",
+        expectedModel: targetId === state.selectedTabId ? state.expectedModel : null
+      });
       if (check && typeof check.model === "string" && check.model && targetId === state.selectedTabId) {
         state.selectedModel = check.model;
+        if (!check.ok && HARD_STOP_ERROR_CODES.has(check.errorCode)) {
+          state.bridgeEnabled = false;
+          state.lastError = check.message;
+          await savePrefs();
+        }
         await pushStateNow();
       }
       return check;
@@ -435,9 +553,10 @@ browser.runtime.onMessage.addListener(async (msg) => {
 });
 
 async function init() {
-  const saved = await browser.storage.local.get(["bridgeEnabled", "selectedTabId"]);
+  const saved = await browser.storage.local.get(["bridgeEnabled", "selectedTabId", "expectedModel"]);
   state.bridgeEnabled = Boolean(saved.bridgeEnabled);
   state.selectedTabId = typeof saved.selectedTabId === "number" ? saved.selectedTabId : null;
+  state.expectedModel = typeof saved.expectedModel === "string" && saved.expectedModel ? saved.expectedModel : null;
   await refreshTabSnapshot();
   await updateBadge();
   pollLoop();
