@@ -55,18 +55,19 @@ The bridge doesn't eliminate quota burn — it **shifts the heavy generation wor
 │  bridge_server.py  (Python 3.8, stdlib only, zero pip installs)    │
 │  • long-polling job queue                                          │
 │  • 10s cooldown between dispatches                                  │
-│  • agy.exe process detection (Win32 Toolhelp32)                    │
+│  • agy.exe / agy_patched.exe process detection (Win32 Toolhelp32)  │
 │  • Origin guard: rejects non-moz-extension:// callers              │
 └───────────────────────────┬─────────────────────────────────────────┘
                             │ HTTP long-poll / result push
                             ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Firefox Extension (Manifest V2, signed via AMO Unlisted)          │
-│  background.js  — poll loop, tab picker, RAM-lock (autoDiscardable)│
+│  Firefox Extension (Manifest V2, signed via AMO Unlisted, v1.2.0)  │
+│  background.js  — poll loop, tab picker, RAM-lock, pinned model    │
 │  content.js     — injects prompt, attaches files, waits for stream │
 │                   stability, converts HTML → Markdown, detects      │
-│                   CAPTCHA / auth / rate-limit / network errors      │
-│  popup.html/js  — live status (bridge, agy, model badge, tab list) │
+│                   CAPTCHA / auth / rate-limit / high-demand        │
+│                   fallback / Auto-downgrade / network errors       │
+│  popup.html/js  — live status (bridge, agy, model badge, Pin btn)  │
 └───────────────────────────┬─────────────────────────────────────────┘
                             │ DOM automation
                             ▼
@@ -137,8 +138,8 @@ The `SKILL.md` must be at `...\skills\gemini-web-bridge\SKILL.md` for Antigravit
 ### 2. Install the Firefox extension
 
 1. Go to `https://addons.mozilla.org/developers/` → sign in → **Submit a New Add-on** → **On your own** (Unlisted).
-2. Drag-and-drop `dist/gemini-web-bridge-1.1.0.zip` (or rebuild with `py build_package.py`).
-3. Once approved, download the signed `.xpi` and install it in Firefox.
+2. Drag-and-drop `dist/gemini-web-bridge-1.2.0.zip` (or rebuild with `py build_package.py`).
+3. Once approved, download the signed `.xpi` and install it in Firefox (or upload it as a new version on your existing AMO submission).
 4. Pin the **Gemini Web Bridge** icon to your toolbar.
 
 ### 3. (Optional) Set up `free-antigravity-cli` for zero Google quota
@@ -160,15 +161,25 @@ In any Antigravity conversation:
 
 ---
 
-## Safety Model
+## Safety Model & Relay Playbook (v1.2.0)
 
-| Signal | Action |
-|--------|--------|
-| CAPTCHA / "verify you are human" | **Immediate abort.** Agent tells user to solve it manually. |
-| Google sign-in required | **Immediate abort.** Agent tells user to sign in. |
-| Rate limit / "too many requests" | **Abort + auto-disable bridge.** User must re-enable. |
-| Network offline / stream cut | **Retry once** (10s), then report. Partial output saved to `--out`. |
-| Untrusted website origin | **HTTP 403.** Bridge only accepts `moz-extension://` origins. |
+| Signal | Exit Code | Action |
+|--------|----------:|--------|
+| High-demand fallback (*"in high demand, answered by a different model / didn't count"*) | `5` | **Immediate abort + auto-pause.** Does not write `--out` or extract files. |
+| Quota limit reached / switched to `Auto` | `5` | **Immediate abort + auto-pause.** Refuses to enable/send while tab is on `Auto`. |
+| Unexpected model change (mismatch vs. pinned `expectedModel`) | `5` | **Immediate abort + auto-pause.** User can re-pin intentionally via **Pin \<model\>** in popup. |
+| CAPTCHA / "verify you are human" | `3` | **Immediate abort + auto-pause.** Agent tells user to solve it manually. |
+| Google sign-in required | `3` | **Immediate abort + auto-pause.** Agent tells user to sign in. |
+| Rate limit / "too many requests" | `3` | **Immediate abort + auto-pause.** User must re-enable. |
+| Extension offline / paused / no tab selected / busy | `2` | **Stop.** Agent tells user to check the popup toggle and target tab. |
+| Network offline / stream cut / timeout | `4` | **Retry once** (10s), then report. Partial output saved to `--out`. |
+| Untrusted website origin | HTTP `403` | Bridge only accepts `moz-extension://` origins. |
+
+### Relay & Executor Playbook (`skill/SKILL.md`)
+
+- The local/free model tells Gemini Web explicitly that it is a **relay and copy-paste executor agent**—it does **not** pre-design solutions or invent functions/libraries on its own.
+- It gives Neon the user's real goal, constraints, environment facts, files (`--context-file`), and screenshots (`--attach`), letting Neon choose the architecture, dependencies, and commands.
+- On follow-ups, it sends back exact commands executed, exit codes, compiler/test outputs, and diagnostics so Neon always has full technical context.
 
 ---
 
