@@ -25,6 +25,21 @@ function clearElement(el) {
   }
 }
 
+function isAutoModel(name) {
+  if (typeof name !== "string") {
+    return false;
+  }
+  const clean = name.replace(/\s+/g, " ").trim().toLowerCase();
+  return /^(auto)(\b|\s|-|\(|$)/i.test(clean) || /^gemini\s+auto(\b|\s|-|\(|$)/i.test(clean);
+}
+
+function modelsMatch(a, b) {
+  if (!a || !b) {
+    return true;
+  }
+  return a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 function renderState(st) {
   currentState = st;
 
@@ -95,9 +110,17 @@ function renderState(st) {
         badges.appendChild(activeBadge);
 
         if (st.selectedModel) {
+          const isAuto = isAutoModel(st.selectedModel);
+          const isMismatch = st.expectedModel && !modelsMatch(st.selectedModel, st.expectedModel);
           const modelBadge = document.createElement("span");
-          modelBadge.className = "pill warn";
-          modelBadge.textContent = st.selectedModel;
+          modelBadge.className = isAuto || isMismatch ? "pill bad" : "pill warn";
+          if (isAuto) {
+            modelBadge.textContent = `${st.selectedModel} (BLOCKED)`;
+          } else if (isMismatch) {
+            modelBadge.textContent = `${st.selectedModel} (expected ${st.expectedModel})`;
+          } else {
+            modelBadge.textContent = st.selectedModel;
+          }
           badges.appendChild(modelBadge);
         }
       } else {
@@ -134,6 +157,24 @@ function renderState(st) {
       });
       actions.appendChild(pickBtn);
 
+      if (
+        isSelected &&
+        st.selectedModel &&
+        !isAutoModel(st.selectedModel) &&
+        st.expectedModel &&
+        !modelsMatch(st.selectedModel, st.expectedModel)
+      ) {
+        const repinBtn = document.createElement("button");
+        repinBtn.type = "button";
+        repinBtn.className = "small-btn primary";
+        repinBtn.textContent = `Pin ${st.selectedModel}`;
+        repinBtn.addEventListener("click", async () => {
+          const updated = await browser.runtime.sendMessage({ type: "REPIN_MODEL" });
+          renderState(updated);
+        });
+        actions.appendChild(repinBtn);
+      }
+
       meta.appendChild(actions);
       card.appendChild(meta);
       tabsList.appendChild(card);
@@ -141,13 +182,13 @@ function renderState(st) {
   }
 
   if (!st.bridgeConnected) {
-    footerHint.textContent = "Double-click start_bridge.bat before running prompts.";
+    footerHint.textContent = "Ready when bridge runs (ask agent to use gemini-web-bridge).";
   } else if (!st.bridgeEnabled) {
     footerHint.textContent = "Bridge is paused. Click OFF or Use This Tab to enable.";
   } else if (!st.selectedTabId) {
     footerHint.textContent = "Click 'Use This Tab' on your Gemini chat tab.";
   } else {
-    footerHint.textContent = "Ready! Ask Hydrogen Low in Antigravity to use gemini-web-bridge.";
+    footerHint.textContent = "Ready! Ask your Antigravity model to use gemini-web-bridge.";
   }
 }
 
