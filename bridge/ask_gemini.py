@@ -188,6 +188,7 @@ def print_status(base_url: str) -> int:
         f"Selected Tab:       {ext_state.get('selectedTabTitle') or 'None'} "
         f"(RAM Protected: {'Yes' if ext_state.get('ramProtected') else 'No'})"
     )
+    print(f"Expected Model:     {ext_state.get('expectedModel') or 'Not pinned yet'}")
     print(f"Gemini Web Model:   {ext_state.get('selectedModel') or 'Unknown (click Test Selected or run a prompt)'}")
     print(f"Antigravity Tab:    {'OPEN' if ext_state.get('antigravityTabOpen') else 'NOT FOUND'}")
     if ext_state.get("lastError"):
@@ -200,6 +201,13 @@ def exit_code_for_error(error_code: str) -> int:
         return 2
     if error_code in ("CAPTCHA_DETECTED", "AUTH_REQUIRED", "RATE_LIMITED"):
         return 3
+    if error_code in (
+        "MODEL_HIGH_DEMAND_FALLBACK",
+        "MODEL_SWITCHED_TO_AUTO",
+        "MODEL_CHANGED",
+        "QUOTA_LIMIT_REACHED",
+    ):
+        return 5
     return 4
 
 
@@ -280,8 +288,16 @@ def main() -> int:
     if not resp.get("ok"):
         err_code = resp.get("errorCode") or "UNKNOWN_ERROR"
         err_msg = resp.get("error") or "Unknown error"
+        if resp.get("expectedModel") or resp.get("actualModel"):
+            print(
+                f"MODEL CHECK: expected={resp.get('expectedModel') or 'unknown'} | "
+                f"actual={resp.get('actualModel') or resp.get('model') or 'unknown'}",
+                file=sys.stderr,
+            )
+        if resp.get("detectedNotice"):
+            print(f"DETECTED NOTICE: {resp['detectedNotice']}", file=sys.stderr)
         partial = resp.get("partialMarkdown")
-        if partial and args.out:
+        if partial and args.out and exit_code_for_error(err_code) == 4:
             out_path = Path(args.out)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(partial, encoding="utf-8")
